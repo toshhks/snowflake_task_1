@@ -25,7 +25,7 @@ BEGIN
     )
     SELECT
         :p_run_id, 'SP_STAGE2_TO_STAGE3', 'VALUES', 'D_FLIGHT_STATUS',
-        "number of rows inserted", "number of rows updated", 'SUCCESS'
+        "number of rows inserted", 0, 'SUCCESS'
     FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
 
     MERGE INTO STAGE_3.D_DATE t
@@ -54,7 +54,7 @@ BEGIN
     )
     SELECT
         :p_run_id, 'SP_STAGE2_TO_STAGE3', 'GENERATOR', 'D_DATE',
-        "number of rows inserted", "number of rows updated", 'SUCCESS'
+        "number of rows inserted", 0, 'SUCCESS'
     FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
 
     MERGE INTO STAGE_3.D_AIRPORT t
@@ -92,7 +92,7 @@ BEGIN
     )
     SELECT
         :p_run_id, 'SP_STAGE2_TO_STAGE3', 'S2_NATIONALITY', 'D_NATIONALITY',
-        "number of rows inserted", "number of rows updated", 'SUCCESS'
+        "number of rows inserted", 0, 'SUCCESS'
     FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
 
     MERGE INTO STAGE_3.F_PASSENGER_TRIP t
