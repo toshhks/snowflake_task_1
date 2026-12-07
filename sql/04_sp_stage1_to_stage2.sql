@@ -144,7 +144,7 @@ BEGIN
     )
     SELECT
         :p_run_id, 'SP_STAGE1_TO_STAGE2', 'STR_S1_PASSENGER', 'S2_NATIONALITY',
-        "number of rows inserted", "number of rows updated", 'SUCCESS'
+        "number of rows inserted", 0, 'SUCCESS'
     FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
 
     COMMIT;
