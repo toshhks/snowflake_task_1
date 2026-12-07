@@ -1,0 +1,157 @@
+import os
+from datetime import datetime
+
+import snowflake.connector
+from airflow.decorators import dag, task
+from airflow.operators.python import get_current_context
+
+
+def connect():
+    return snowflake.connector.connect(
+        account=os.environ["SNOWFLAKE_ACCOUNT"],
+        user=os.environ["SNOWFLAKE_USER"],
+        password=os.environ["SNOWFLAKE_PASSWORD"],
+        role=os.environ["SNOWFLAKE_ROLE"],
+        warehouse=os.environ["SNOWFLAKE_WAREHOUSE"],
+        database=os.environ["SNOWFLAKE_DATABASE"],
+        schema="STAGE_1",
+    )
+
+
+def current_run_id() -> str:
+    return get_current_context()["run_id"].replace("'", "")
+
+
+@dag(
+    dag_id="airline_dwh_pipeline",
+    schedule=None,
+    start_date=datetime(2026, 1, 1),
+    catchup=False,
+)
+def airline_dwh_pipeline():
+    @task
+    def put_files():
+        conn = connect()
+        cur = conn.cursor()
+        base = "/opt/airflow/data"
+        files = (
+            ("passengers", "airline_passengers.csv"),
+            ("passengers_delta", "airline_passengers_delta.csv"),
+        )
+        try:
+            for prefix, name in files:
+                cur.execute(
+                    f"PUT file://{base}/{name} "
+                    f"@AIRLINE_DWH.STAGE_1.AIRLINE_STAGE/{prefix}/ "
+                    "AUTO_COMPRESS=TRUE OVERWRITE=TRUE"
+                )
+                print(prefix, cur.fetchall())
+        finally:
+            cur.close()
+            conn.close()
+
+    @task
+    def load_full_via_procedure():
+        run_id = current_run_id()
+        conn = connect()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "CALL AIRLINE_DWH.STAGE_1.SP_LOAD_S1_PASSENGERS(%s)",
+                (run_id,),
+            )
+            print(cur.fetchall())
+        finally:
+            cur.close()
+            conn.close()
+
+    @task
+    def load_delta_via_copy():
+        run_id = current_run_id()
+        conn = connect()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                f"""
+                COPY INTO AIRLINE_DWH.STAGE_1.S1_PASSENGER (
+                    src_row_num, passenger_id, first_name, last_name, gender, age,
+                    nationality, airport_name, airport_country_code, country_name,
+                    airport_continent, continents, departure_date, arrival_airport,
+                    pilot_name, flight_status, ticket_type, passenger_status,
+                    _file_name, _load_ts, _etl_run_id
+                )
+                FROM (
+                    SELECT
+                        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                        $11, $12, $13, $14, $15, $16, $17, $18,
+                        METADATA$FILENAME,
+                        CURRENT_TIMESTAMP()::TIMESTAMP_NTZ,
+                        '{run_id}'
+                    FROM @AIRLINE_DWH.STAGE_1.AIRLINE_STAGE/passengers_delta/
+                )
+                FILE_FORMAT = (FORMAT_NAME = 'AIRLINE_DWH.STAGE_1.CSV_FORMAT')
+                FORCE = FALSE
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO AIRLINE_DWH.AUDIT.AUDIT_ROW_LOG (
+                    run_id, proc_name, source_object, target_table,
+                    rows_inserted, rows_updated, status
+                )
+                SELECT
+                    %s,
+                    'COPY_S1_DELTA',
+                    '@AIRLINE_STAGE/passengers_delta/',
+                    'S1_PASSENGER',
+                    COALESCE(SUM("rows_loaded"), 0),
+                    0,
+                    'SUCCESS'
+                FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()))
+                """,
+                (run_id,),
+            )
+        finally:
+            cur.close()
+            conn.close()
+
+    @task
+    def stage1_to_stage2():
+        run_id = current_run_id()
+        conn = connect()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "CALL AIRLINE_DWH.STAGE_2.SP_STAGE1_TO_STAGE2(%s)",
+                (run_id,),
+            )
+            print(cur.fetchall())
+        finally:
+            cur.close()
+            conn.close()
+
+    @task
+    def stage2_to_stage3():
+        run_id = current_run_id()
+        conn = connect()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "CALL AIRLINE_DWH.STAGE_3.SP_STAGE2_TO_STAGE3(%s)",
+                (run_id,),
+            )
+            print(cur.fetchall())
+        finally:
+            cur.close()
+            conn.close()
+
+    (
+        put_files()
+        >> load_full_via_procedure()
+        >> load_delta_via_copy()
+        >> stage1_to_stage2()
+        >> stage2_to_stage3()
+    )
+
+
+airline_dwh_pipeline()
