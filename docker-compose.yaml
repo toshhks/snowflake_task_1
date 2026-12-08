@@ -6,6 +6,7 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
+      PYTHONUNBUFFERED: "1"
       _PIP_ADDITIONAL_REQUIREMENTS: apache-airflow-providers-snowflake==6.0.0
       SNOWFLAKE_ACCOUNT: SZVCGUS-HP77243
       SNOWFLAKE_USER: TOSHHKS
@@ -18,4 +19,4 @@ services:
     volumes:
       - ./dags:/opt/airflow/dags
       - ./data:/opt/airflow/data
-    command: standalone
+    command: ["bash", "-c", "rm -f /opt/airflow/airflow-webserver.pid && exec airflow standalone"]
