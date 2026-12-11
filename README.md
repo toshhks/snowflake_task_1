@@ -2,7 +2,18 @@
 
 A small Snowflake warehouse built from an airline passenger dataset. It has three layers, a load from an internal stage, transformations through stored procedures and streams, and Airflow as the orchestrator. An audit table records insert and update counts. Time travel, a secure view with a row access policy, Snowpipe, and a report on the fact view are included as well.
 
-The database is `AIRLINE_DWH`, the warehouse is `COMPUTE_WH`, and the load runs as `ACCOUNTADMIN`. The connector account is `SZVCGUS-HP77243` and the user is `TOSHHKS`. The password stays in `.env` as `SNOWFLAKE_PASSWORD` and is not committed.
+The SQL setup scripts run as `ACCOUNTADMIN`, because that role creates the database, the ETL role, and the row access policy. Airflow and `scripts/put_to_stage.py` load data as `AIRFLOW_ETL_ROLE`. The report connects with the same account and reads the secure view as `BI_ADMIN` or `BI_EU`.
+
+Connection settings live in `.env`, which is not committed:
+
+- `SNOWFLAKE_ACCOUNT`
+- `SNOWFLAKE_USER`
+- `SNOWFLAKE_PASSWORD`
+- `SNOWFLAKE_ROLE` is `AIRFLOW_ETL_ROLE` for the load
+- `SNOWFLAKE_WAREHOUSE`
+- `SNOWFLAKE_DATABASE`
+
+Docker Compose passes these values into the Airflow container. The report uses the same file, except it does not take `SNOWFLAKE_ROLE`: the page role is `BI_ADMIN` or `BI_EU`.
 
 ## Model
 
@@ -29,7 +40,7 @@ Run the SQL files in Snowsight in this order. Run each file completely:
 6. `sql/07_secure_view_rls.sql` creates the secure view and the row access policy.
 7. `sql/08_snowpipe.sql` runs once. Running it again recreates the pipe, and the same file can be loaded into stage 1 a second time.
 
-The DAG uploads the CSV files to the stage. `scripts/put_to_stage.py` uploads the full file and the delta from the local machine and asks for the password in the console. Snowsight cannot run `PUT`.
+The DAG uploads the CSV files to the stage. `scripts/put_to_stage.py` uploads the full file and the delta from the local machine and reads the connection settings from `.env`. Snowsight cannot run `PUT`.
 
 Airflow:
 
