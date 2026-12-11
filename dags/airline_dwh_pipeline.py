@@ -21,7 +21,11 @@ def connect():
 
 
 def current_run_id() -> str:
-    return get_current_context()["run_id"].replace("'", "")
+    return get_current_context()["run_id"]
+
+
+def set_run_id(cur, run_id: str) -> None:
+    cur.execute("SET etl_run_id = %s", (run_id,))
 
 
 @dag(
@@ -59,10 +63,8 @@ def airline_dwh_pipeline():
         conn = connect()
         cur = conn.cursor()
         try:
-            cur.execute(
-                "CALL AIRLINE_DWH.STAGE_1.SP_LOAD_S1_PASSENGERS(%s)",
-                (run_id,),
-            )
+            set_run_id(cur, run_id)
+            cur.execute("CALL AIRLINE_DWH.STAGE_1.SP_LOAD_S1_PASSENGERS($etl_run_id)")
             print(cur.fetchall())
         finally:
             cur.close()
@@ -74,8 +76,9 @@ def airline_dwh_pipeline():
         conn = connect()
         cur = conn.cursor()
         try:
+            set_run_id(cur, run_id)
             cur.execute(
-                f"""
+                """
                 COPY INTO AIRLINE_DWH.STAGE_1.S1_PASSENGER (
                     src_row_num, passenger_id, first_name, last_name, gender, age,
                     nationality, airport_name, airport_country_code, country_name,
@@ -89,7 +92,7 @@ def airline_dwh_pipeline():
                         $11, $12, $13, $14, $15, $16, $17, $18,
                         METADATA$FILENAME,
                         CURRENT_TIMESTAMP()::TIMESTAMP_NTZ,
-                        '{run_id}'
+                        $etl_run_id
                     FROM @AIRLINE_DWH.STAGE_1.AIRLINE_STAGE/passengers_delta/
                 )
                 FILE_FORMAT = (FORMAT_NAME = 'AIRLINE_DWH.STAGE_1.CSV_FORMAT')
@@ -103,7 +106,7 @@ def airline_dwh_pipeline():
                     rows_inserted, rows_updated, status
                 )
                 SELECT
-                    %s,
+                    $etl_run_id,
                     'COPY_S1_DELTA',
                     '@AIRLINE_STAGE/passengers_delta/',
                     'S1_PASSENGER',
@@ -111,8 +114,7 @@ def airline_dwh_pipeline():
                     0,
                     'SUCCESS'
                 FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()))
-                """,
-                (run_id,),
+                """
             )
         finally:
             cur.close()
@@ -134,6 +136,7 @@ def airline_dwh_pipeline():
             LIMIT 1
         """
         try:
+            set_run_id(cur, run_id)
             cur.execute(history)
             before = cur.fetchone()
             before_time = before[3] if before else None
@@ -167,7 +170,7 @@ def airline_dwh_pipeline():
                     rows_inserted, rows_updated, status
                 )
                 SELECT
-                    %s,
+                    $etl_run_id,
                     'SNOWPIPE_S1',
                     '@AIRLINE_STAGE/snowpipe/',
                     'S1_PASSENGER',
@@ -175,7 +178,7 @@ def airline_dwh_pipeline():
                     0,
                     'SUCCESS'
                 """,
-                (run_id, inserted),
+                (inserted,),
             )
             print("snowpipe rows", inserted)
         finally:
@@ -188,10 +191,8 @@ def airline_dwh_pipeline():
         conn = connect()
         cur = conn.cursor()
         try:
-            cur.execute(
-                "CALL AIRLINE_DWH.STAGE_2.SP_STAGE1_TO_STAGE2(%s)",
-                (run_id,),
-            )
+            set_run_id(cur, run_id)
+            cur.execute("CALL AIRLINE_DWH.STAGE_2.SP_STAGE1_TO_STAGE2($etl_run_id)")
             print(cur.fetchall())
         finally:
             cur.close()
@@ -203,10 +204,8 @@ def airline_dwh_pipeline():
         conn = connect()
         cur = conn.cursor()
         try:
-            cur.execute(
-                "CALL AIRLINE_DWH.STAGE_3.SP_STAGE2_TO_STAGE3(%s)",
-                (run_id,),
-            )
+            set_run_id(cur, run_id)
+            cur.execute("CALL AIRLINE_DWH.STAGE_3.SP_STAGE2_TO_STAGE3($etl_run_id)")
             print(cur.fetchall())
         finally:
             cur.close()

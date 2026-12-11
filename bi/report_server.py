@@ -7,11 +7,14 @@ from urllib.parse import parse_qs, urlparse
 import snowflake.connector
 
 ROOT = Path(__file__).resolve().parents[1]
-ACCOUNT = "SZVCGUS-HP77243"
-USER = "TOSHHKS"
-WAREHOUSE = "COMPUTE_WH"
-DATABASE = "AIRLINE_DWH"
 ROLES = ("BI_ADMIN", "BI_EU")
+ENV_KEYS = (
+    "SNOWFLAKE_ACCOUNT",
+    "SNOWFLAKE_USER",
+    "SNOWFLAKE_PASSWORD",
+    "SNOWFLAKE_WAREHOUSE",
+    "SNOWFLAKE_DATABASE",
+)
 
 QUERY = """
 SELECT
@@ -26,21 +29,28 @@ ORDER BY airport_continent
 """
 
 
-def password() -> str:
+def snowflake_env() -> dict[str, str]:
+    found = {}
     for line in (ROOT / ".env").read_text().splitlines():
-        if line.startswith("SNOWFLAKE_PASSWORD="):
-            return line.split("=", 1)[1]
-    raise RuntimeError("SNOWFLAKE_PASSWORD is missing from .env")
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        found[key] = value
+    missing = [key for key in ENV_KEYS if not found.get(key)]
+    if missing:
+        raise RuntimeError(f"Missing from .env: {', '.join(missing)}")
+    return found
 
 
 def load_report(role: str) -> list[tuple]:
+    settings = snowflake_env()
     conn = snowflake.connector.connect(
-        account=ACCOUNT,
-        user=USER,
-        password=password(),
+        account=settings["SNOWFLAKE_ACCOUNT"],
+        user=settings["SNOWFLAKE_USER"],
+        password=settings["SNOWFLAKE_PASSWORD"],
         role=role,
-        warehouse=WAREHOUSE,
-        database=DATABASE,
+        warehouse=settings["SNOWFLAKE_WAREHOUSE"],
+        database=settings["SNOWFLAKE_DATABASE"],
         schema="STAGE_3",
     )
     try:
